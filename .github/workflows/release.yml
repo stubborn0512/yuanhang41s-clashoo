@@ -1,0 +1,112 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version and package pins
+        id: v
+        run: |
+          set -e
+          echo "ver=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+          # 版本锚点从 install.sh 里读，避免两处各写一份
+          for k in CLASHOO LUCI I18N; do
+            v=$(sed -n "s/^PIN_${k}_VER=\"\\(.*\\)\"/\\1/p" install.sh)
+            s=$(sed -n "s/^PIN_${k}_SHA=\"\\(.*\\)\"/\\1/p" install.sh)
+            echo "${k,,}_ver=$v" >> "$GITHUB_OUTPUT"
+            echo "${k,,}_sha=$s" >> "$GITHUB_OUTPUT"
+          done
+          echo "--- pins ---"
+          grep '^PIN_' install.sh
+
+      - name: Build tarball
+        run: |
+          set -e
+          NAME="yuanhang41s-clashoo"
+          mkdir -p "dist/$NAME"
+          cp install.sh uninstall.sh README.md VERSION LICENSE "dist/$NAME/"
+          chmod +x "dist/$NAME/install.sh" "dist/$NAME/uninstall.sh"
+          tar -czf "$NAME-${{ steps.v.outputs.ver }}.tar.gz" -C dist "$NAME"
+          tar -czf "$NAME.tar.gz" -C dist "$NAME"
+          ls -l
+
+      - name: Build offline bundle
+        run: |
+          set -e
+          NAME="yuanhang41s-clashoo"
+          VER="${{ steps.v.outputs.ver }}"
+          OFF="dist/$NAME-$VER-offline"
+          mkdir -p "$OFF/packages"
+          cp install.sh uninstall.sh README.md VERSION LICENSE "$OFF/"
+          chmod +x "$OFF/install.sh" "$OFF/uninstall.sh"
+
+          BASE="https://down.dllkids.xyz/openwrt-feed/clashoo/25.12/aarch64_generic"
+          fetch() { curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --max-time 600 "$1" -o "$2"; }
+
+          fetch "$BASE/clashoo-${{ steps.v.outputs.clashoo_ver }}.apk" \
+                "$OFF/packages/clashoo-${{ steps.v.outputs.clashoo_ver }}.apk"
+          fetch "$BASE/luci-app-clashoo-${{ steps.v.outputs.luci_ver }}.apk" \
+                "$OFF/packages/luci-app-clashoo-${{ steps.v.outputs.luci_ver }}.apk"
+          fetch "$BASE/luci-i18n-clashoo-zh-cn-${{ steps.v.outputs.i18n_ver }}.apk" \
+                "$OFF/packages/luci-i18n-clashoo-zh-cn-${{ steps.v.outputs.i18n_ver }}.apk"
+
+          cd "$OFF/packages"
+          sha256sum ./*.apk > SHA256SUMS
+          cat SHA256SUMS
+          # 与 install.sh 内置锚点逐一比对，不一致就让 CI 红
+          [ "$(awk '/clashoo-/{print $1}' SHA256SUMS | head -1)" = "${{ steps.v.outputs.clashoo_sha }}" ] || {
+            echo "::error::clashoo sha256 与 install.sh 锚点不符"; exit 1; }
+          [ "$(awk '/luci-app-clashoo-/{print $1}' SHA256SUMS | head -1)" = "${{ steps.v.outputs.luci_sha }}" ] || {
+            echo "::error::luci-app-clashoo sha256 与锚点不符"; exit 1; }
+          [ "$(awk '/luci-i18n-clashoo-zh-cn-/{print $1}' SHA256SUMS | head -1)" = "${{ steps.v.outputs.i18n_sha }}" ] || {
+            echo "::error::i18n sha256 与锚点不符"; exit 1; }
+          cd -
+
+          tar -czf "$NAME-$VER-offline.tar.gz" -C dist "$NAME-$VER-offline"
+          ls -lh ./*.tar.gz
+
+      - name: Checksums
+        run: |
+          set -e
+          sha256sum ./*.tar.gz | tee SHA256SUMS
+          ls -l
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: yuanhang41s-clashoo ${{ steps.v.outputs.ver }}
+          body: |
+            远航 41S / 容悦 E5 的 Clashoo + Mihomo 一键部署包。
+
+            用法见 [README](https://github.com/${{ github.repository }}#安装)。
+
+            ```
+            tar -xzf yuanhang41s-clashoo-${{ steps.v.outputs.ver }}.tar.gz
+            cd yuanhang41s-clashoo && sh install.sh --check
+            ```
+
+            另有 `-offline` 版（约 22 MB，自带三个 Clashoo 安装包，安装时不访问作者 feed）：
+
+            ```
+            tar -xzf yuanhang41s-clashoo-${{ steps.v.outputs.ver }}-offline.tar.gz
+            cd yuanhang41s-clashoo-${{ steps.v.outputs.ver }}-offline
+            sh install.sh --check --offline packages
+            ```
+          files: |
+            yuanhang41s-clashoo-${{ steps.v.outputs.ver }}.tar.gz
+            yuanhang41s-clashoo.tar.gz
+            yuanhang41s-clashoo-${{ steps.v.outputs.ver }}-offline.tar.gz
+            SHA256SUMS
+          draft: false
+          prerelease: false

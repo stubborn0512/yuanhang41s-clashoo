@@ -1,0 +1,219 @@
+# yuanhang41s-clashoo
+
+[![release](https://github.com/stubborn0512/yuanhang41s-clashoo/actions/workflows/release.yml/badge.svg)](https://github.com/stubborn0512/yuanhang41s-clashoo/actions/workflows/release.yml)
+[![lint](https://github.com/stubborn0512/yuanhang41s-clashoo/actions/workflows/lint.yml/badge.svg)](https://github.com/stubborn0512/yuanhang41s-clashoo/actions/workflows/lint.yml)
+[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![platform](https://img.shields.io/badge/OpenWrt-25.12.x%20%2F%20aarch64__generic-00b5e2)
+![kernel](https://img.shields.io/badge/kernel-6.18.x-555)
+
+一键在 **中兴远航 41S / 容悦 E5**（OpenWrt 25.12.x · aarch64_generic · 定制内核 6.18.x）上部署
+**Mihomo 核心 + Clashoo LuCI 面板 + 订阅导入 + TProxy 全局代理 + 开机自启**。
+
+不装任何 kmod，不动内核，不改 4G / Wi-Fi / 接口配置。
+
+```
+sh install.sh --sub 'https://你的机场/Clash订阅'
+```
+
+---
+
+## 为什么需要这个脚本
+
+### 1. 直接 `apk add clashoo` 会装进 ABI 不匹配的内核模块
+
+`clashoo` 声明 14 个依赖，其中 5 个是内核模块：
+
+```
+kmod-tun  kmod-nft-tproxy  kmod-nft-socket  kmod-inet-diag  kmod-dummy
+```
+
+官方源里这 5 个**只有 6.12.94 版**，而它们依赖的 `kernel` 包版本正好等于定制固件里已安装的
+`kernel-6.12.94~…`。结果：apk **毫无报错地装成功**，然后往 `/lib/modules/6.12.94/` 放一批
+在 6.18.x 上永远加载不了的 `.ko`。
+
+而这些功能其实全都内建：
+
+| kmod | 实际 |
+|---|---|
+| kmod-tun | `CONFIG_TUN=y`，`/dev/net/tun` 存在 |
+| kmod-nft-tproxy | `CONFIG_NFT_TPROXY=y` |
+| kmod-nft-socket | `CONFIG_NFT_SOCKET=y` |
+| kmod-inet-diag | `CONFIG_INET_DIAG=y` |
+| kmod-dummy | `CONFIG_DUMMY=m`，但本机 `/lib/modules/$(uname -r)/dummy.ko` 就在 |
+
+Clashoo 运行时代码里 `grep -rn 'modprobe\|kmod-'` 是 **0 处** —— 它只调 `nft`。
+
+> 所以本脚本只铺文件、不装 kmod。
+
+### 2. 机场按 UA 返回不同格式
+
+同一订阅链接：
+
+| UA | 返回 |
+|---|---|
+| 浏览器 / curl / mihomo | **Surge 格式**（`[General]` / `loglevel =`），Mihomo 不认 |
+| `clash.meta` | **Clash YAML**（`proxies:`），可用 |
+
+脚本固定 `sub_ua=clash.meta`，并对拿到的内容做格式检查，格式不对就明确报错。
+
+### 3. 仪表盘默认后端写的是 127.0.0.1
+
+metacubexd 默认连 `http://127.0.0.1:9090`，在浏览器里那指**你自己的电脑**，必然连不上。
+脚本会把 `config.js` 的 `defaultBackendURL` 写成 `http://<LAN IP>:9090`，打开即连。
+
+---
+
+## 安装
+
+### 方式 A：下载发布包（推荐）
+
+```sh
+wget -O /tmp/clashoo.tar.gz \
+  https://github.com/stubborn0512/yuanhang41s-clashoo/releases/latest/download/yuanhang41s-clashoo.tar.gz
+tar -xzf /tmp/clashoo.tar.gz -C /root
+cd /root/yuanhang41s-clashoo
+sh install.sh --check          # 体检，不写任何文件
+sh install.sh --sub 'https://你的机场/订阅链接'
+```
+
+### 方式 B：直接 clone
+
+```sh
+git clone https://github.com/stubborn0512/yuanhang41s-clashoo.git /root/yuanhang41s-clashoo
+cd /root/yuanhang41s-clashoo && sh install.sh
+```
+
+### 方式 C：离线包（机场 feed 被墙 / 作者源抖动时）
+
+发布页另有一个 `yuanhang41s-clashoo-1.0.1-offline.tar.gz`（约 22 MB），里面自带三个
+Clashoo 安装包，安装时**完全不访问 `down.dllkids.xyz`**：
+
+```sh
+wget -O /tmp/off.tgz \
+  https://github.com/stubborn0512/yuanhang41s-clashoo/releases/latest/download/yuanhang41s-clashoo-1.0.1-offline.tar.gz
+tar -xzf /tmp/off.tgz -C /root
+cd /root/yuanhang41s-clashoo-1.0.1-offline
+sh install.sh --check --offline packages        # 按内置 sha256 核对本地包
+sh install.sh --offline packages --sub 'https://你的机场/订阅链接'
+```
+
+**离线包覆盖到哪一步，说清楚：**
+
+| 环节 | 离线包能否解决 |
+|---|---|
+| 作者 feed（`down.dllkids.xyz`）→ 3 个 Clashoo 包 | ✅ 已内置，不再访问 |
+| 公钥指纹 / 索引验签 | ✅ 跳过（不需要网络），改为**按内置 sha256 锚点**核对三个包 |
+| 官方源 → 4 个用户态依赖（`yq` `unzip` `coreutils-nohup` `coreutils-timeout`，约 5 MB） | ❌ **仍需 apk 源可达** |
+| 订阅下载 | ❌ 需要能连到你的机场 |
+
+也就是说：**它解决的是"作者源不稳"**，不是"整机完全无网"。若连官方源也不可达，先在有网时执行
+`apk add yq unzip coreutils-nohup coreutils-timeout`，再把 `packages/` 拷过去，用
+`--offline` 跑即可（依赖检查会自动跳过已装的）。
+
+离线包里的 `packages/SHA256SUMS` 是 CI 在打包时现算的，可以自己复核：
+
+```sh
+cd packages && sha256sum -c SHA256SUMS
+```
+
+## 参数
+
+| 参数 | 说明 |
+|---|---|
+| `--sub <url>` | 装完直接导入订阅 |
+| `--name <名字>` | 订阅名（默认 `sub1`） |
+| `--check` | 只体检：环境、公钥指纹、索引验签、包大小，**不写任何文件** |
+| `--offline <目录>` | 全离线：用目录里已下载的 3 个 `.apk`（按内置 sha256 核对） |
+| `--no-dashboard` | 不装 metacubexd |
+| `--force` | 已装也重装程序文件（订阅与配置保留） |
+
+## 安装脚本做的 8 件事
+
+1. **体检** —— root、OpenWrt、`apk`/`curl`/`nft`/`fw4`/`uci`、`/dev/net/tun`、根分区 ≥200 MB、架构；发现 `/lib/modules/6.12.94` 会告警。
+2. **验签** —— 下载 feed 公钥，比对内置指纹 `ea9dd08b…a8948`，不一致立即停；再用它 `apk verify` 校验包索引签名（隔离 keys 目录，**不改系统 `/etc/apk/keys`**）。
+3. **核对包** —— 从已验签索引读出版本与 `file-size`，下载后核对字节数完全一致；已知版本再比一次内置 sha256。
+4. **依赖** —— 只装 `yq` `unzip` `coreutils-nohup` `coreutils-timeout`（纯用户态）。
+5. **铺文件** —— `apk extract` 仅用于解包读取（该 applet 对任何包都报 UNTRUSTED，属已知行为），`cp -a` 到位，不起 apk 事务。
+6. **初始化** —— 跑 migrate 脚本、写默认值（`tun_mode=0`、`tcp_mode=redirect`、`udp_mode=tproxy`、`enhanced_mode=fake-ip`、`bypass_china=1`、`dnsforwader=1`、`sub_ua=clash.meta`、`auto_subscription_update=1`），刷新 rpcd/LuCI 缓存。
+7. **仪表盘** —— 经 `ghfast.top` / `gh-proxy.com` 镜像装 metacubexd，改写 `config.js` 后端地址。
+8. **订阅 + 启动** —— `clash.meta` UA 抓订阅、校验 YAML、登记自动更新、`enable=1`、开机自启、等 `running:true`。
+
+## 装好之后
+
+| 入口 | 地址 |
+|---|---|
+| LuCI 面板 | `http://<设备IP>/cgi-bin/luci/admin/services/clashoo` |
+| 仪表盘 | `http://<设备IP>:9090/ui`（密钥留空） |
+
+端口：`mixed 7890` · `http 8080` · `socks 1080` · `redir 7891` · `tproxy 7982` · `dns 1053`
+
+```sh
+ubus call luci.clashoo status            # 状态
+/etc/init.d/clashoo restart              # 重启
+/etc/init.d/clashoo stop                 # 关闭（自动还原 dnsmasq 上游）
+tail -f /var/log/clashoo/core.log        # 核心日志
+```
+
+## 验证（不依赖面板）
+
+```sh
+ubus call luci.clashoo status | grep -E '"running"|health'
+nft list table inet fw4 | grep -cE 'clashoo|tproxy'      # 应为 8 左右
+nslookup www.baidu.com 127.0.0.1 | tail -3                # 真实 IP
+nslookup www.google.com 127.0.0.1 | tail -3               # 198.18.x.x（fake-ip）
+curl -s https://ipinfo.io/ip                              # LAN 内电脑上跑，应是节点出口
+```
+
+## 卸载
+
+```sh
+sh uninstall.sh            # 删程序，保留 /etc/clashoo（订阅/缓存）
+sh uninstall.sh --purge    # 连订阅和缓存一起删
+```
+
+因为**从未装过 kmod**，卸载不需要回滚内核。
+
+## 注意事项
+
+1. **不要 `apk upgrade`** —— `kernel` 包元数据是 6.12.94、真实内核 6.18.x，全量升级风险高。
+2. **不要点面板「系统」页的安装/更新按钮** —— 会走 apk 拉 6.12.94 的 kmod。该页把 `clashoo`
+   显示成"未安装"是正常的：本方案是文件级安装，没有 apk 登记。
+3. **升级**：重跑 `sh install.sh --force`，订阅与配置保留。
+4. **停服务必须用** `/etc/init.d/clashoo stop`（会还原 dnsmasq 上游），别 `kill -9` 核心。
+5. **版本锚点会过期**：作者更新 feed 后脚本会因 sha256 锚点不符而停下（故意设计）。更新
+   `install.sh` 顶部的 `PIN_*` 三个变量即可。
+
+## 实测记录
+
+在远航 41S（`OpenWrt 25.12.5 r33051` / `6.18.54-yuanhang41s-bringup1` / `aarch64_generic`）上：
+
+| 项目 | 结果 |
+|---|---|
+| 核心 | Mihomo `v1.19.34` `linux arm64` |
+| 健康检查 | `pass` → `dns:ok;explicit:ok;transparent:ok` |
+| nft | fw4 内 8 条（国内直连 + TCP redirect + UDP tproxy） |
+| 节点 | 91 个，延迟测试正常（美国B2 195 ms） |
+| 分流 | Google 302 / YouTube 200 / ChatGPT 200；百度 200 直连 |
+| 全设备 | LAN 内 Windows PC 出口 IP 变为节点 IP |
+| 重启自启 | 实测通过 |
+| 内核 | `/lib/modules/` 仅 `6.18.54-…`，零 kmod |
+
+## 目录结构
+
+```
+install.sh                    一键安装
+uninstall.sh                  一键卸载
+VERSION                       版本号
+.github/workflows/release.yml 打 tag 自动构建并发布 tar.gz
+.github/workflows/lint.yml    提交时 shellcheck
+```
+
+## 免责声明 / License
+
+- 本仓库**不含**任何订阅、节点、机场凭证或第三方二进制。Clashoo 与 Mihomo 在安装时从作者
+  feed 实时下载，并经"公钥指纹 + 索引签名 + 文件大小/sha256"核对。
+- Clashoo（[kenzok8/openwrt-clashoo](https://github.com/kenzok8/openwrt-clashoo)）与
+  Mihomo（[MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)）均为 GPL-3.0，版权归原作者。
+  本仓库只包含编排脚本。
+- 请只使用你有权使用的订阅；分享他人订阅通常违反机场条款。
+- 本仓库脚本以 MIT 发布，按"现状"提供，刷机/改网络有风险，自担。
