@@ -1,0 +1,146 @@
+// 代理 (id clashoo): the app's backend -- Clashoo / Mihomo on the info screen.
+//
+//   GET  /status     running, mode, the group, the node now, its delay, the nodes
+//   POST /toggle     {"on": true|false}  the Clashoo service
+//   POST /mode       {"mode": "rule"|"global"|"direct"}
+//   POST /node       {"name": "..."}     the group's node now
+//   POST /delay      measure the node now, through it
+//
+// The core's RESTful API is on 127.0.0.1:9090 (Clashoo's dash_port); the service
+// state comes from luci.clashoo's ubus object, so the panel and this page agree.
+// It is a control panel only: Clashoo itself is installed by install.sh.
+
+'use strict';
+
+const API = 'http://127.0.0.1:9090';
+const MODES = [ 'rule', 'global', 'direct' ];
+// the node entries that are not nodes
+const NOT_A_NODE = [ 'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE' ];
+
+return function(ctx) {
+
+	function shq(s) {
+		return `'${replace(sprintf('%s', s), /'/g, "'\\''")}'`;
+	}
+
+	// curl to the core's API; the body, if any, as JSON
+	function api(method, path, body) {
+		let b = '';
+		if (body != null)
+			b = ` -H 'Content-Type: application/json' -d ${shq(sprintf('%J', body))}`;
+		return ctx.sh(sprintf('curl -s -m 4 -X %s%s %s', method, b, shq(API + path)));
+	}
+
+	function api_json(method, path, body) {
+		let t = api(method, path, body);
+		if (!t) return null;
+		try { return json(t); } catch (e) { return null; }
+	}
+
+	// a node name into one URL path segment
+	function urlenc(s) {
+		let h = trim(ctx.sh(sprintf("printf '%%s' %s | od -An -tx1 -v | tr -d ' \\n'", shq(s))));
+		if (!h) return '';
+		let out = '';
+		for (let i = 0; i < length(h); i += 2)
+			out += '%' + substr(h, i, 2);
+		return out;
+	}
+
+	function service() {
+		return ctx.ubus('luci.clashoo', 'status') ?? {};
+	}
+
+	// the policy group the rules use: the first selector that is not GLOBAL
+	// (CloudFox, then 自动选择 / 故障转移 / 直连 -- the last hidden)
+	function group_of(px) {
+		if (!px) return null;
+		for (let name, p in px) {
+			if (p?.type != 'Selector') continue;
+			if (name == 'GLOBAL' || name == 'DIRECT' || name == 'REJECT') continue;
+			if (p.hidden) continue;
+			return name;
+		}
+		return null;
+	}
+
+	function last_delay(p) {
+		let h = p?.history;
+		if (type(h) != 'array' || !length(h)) return null;
+		let d = h[length(h) - 1]?.delay;
+		return (d == null || d <= 0) ? null : d;
+	}
+
+	function status() {
+		let st = service();
+		let running = st.running === true;
+		let out = {
+			running, mode: 'rule', group: null, node: '', nodes: [],
+			delay: null, health: st.health_status ?? '', conf: st.conf_path ?? ''
+		};
+		if (!running) return out;
+		let cfg = api_json('GET', '/configs', null);
+		if (cfg?.mode && index(MODES, cfg.mode) >= 0) out.mode = cfg.mode;
+		let px = api_json('GET', '/proxies', null)?.proxies;
+		let g = group_of(px);
+		if (!g) return out;
+		out.group = g;
+		out.node = px[g]?.now ?? '';
+		let all = [];
+		for (let n in (px[g]?.all ?? []))
+			if (index(NOT_A_NODE, n) < 0) push(all, n);
+		out.nodes = all;
+		out.delay = last_delay(px[out.node]);
+		out.group_type = px[g]?.type ?? '';
+		return out;
+	}
+
+	// the group now, from the core (the client must not name it)
+	function current_group() {
+		return group_of(api_json('GET', '/proxies', null)?.proxies);
+	}
+
+	return {
+		'GET /status': function() {
+			return status();
+		},
+
+		'POST /toggle': function(req) {
+			let on = req?.body?.on === true;
+			if (on && ctx.ubus('luci.clashoo', 'status')?.running === true)
+				return { ok: true, running: true };
+			ctx.run(sprintf('/etc/init.d/clashoo %s >/dev/null 2>&1', on ? 'start' : 'stop'));
+			// start takes a few seconds: the page asks again
+			return { ok: true, started: on };
+		},
+
+		'POST /mode': function(req) {
+			let mode = sprintf('%s', req?.body?.mode ?? '');
+			if (index(MODES, mode) < 0)
+				return { error: 'bad mode' };
+			api('PATCH', '/configs', { mode });
+			return { ok: true, mode };
+		},
+
+		'POST /node': function(req) {
+			let name = sprintf('%s', req?.body?.name ?? '');
+			if (!name) return { error: 'bad name' };
+			let g = current_group();
+			if (!g) return { error: 'no group' };
+			api('PUT', `/proxies/${urlenc(g)}`, { name });
+			return { ok: true, node: name };
+		},
+
+		'POST /delay': function() {
+			let px = api_json('GET', '/proxies', null)?.proxies;
+			let g = group_of(px);
+			let n = g ? (px[g]?.now ?? '') : '';
+			if (!n) return { error: 'no node' };
+			let r = api_json('GET',
+				`/proxies/${urlenc(n)}/delay?timeout=5000&url=${urlenc('http://www.gstatic.com/generate_204')}`, null);
+			let d = r?.delay;
+			if (!d) return { error: r?.message ?? 'timeout' };
+			return { ok: true, node: n, delay: d };
+		}
+	};
+};

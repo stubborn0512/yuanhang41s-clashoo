@@ -1,0 +1,13 @@
+{
+	"id": "clashoo",
+	"api_version": 2,
+	"version": "1.0.0",
+	"name": { "zh": "代理", "en": "Proxy" },
+	"description": {
+		"zh": "Clashoo / Mihomo：运行状态、节点切换、规则模式、测速、开关",
+		"en": "Clashoo / Mihomo: status, node switching, modes, latency, on/off"
+	},
+	"entry": "index.html",
+	"order": 42,
+	"notifications": false
+}

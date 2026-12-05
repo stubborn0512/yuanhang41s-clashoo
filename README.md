@@ -116,6 +116,26 @@ sh install.sh --offline packages --sub 'https://你的机场/订阅链接'
 cd packages && sha256sum -c SHA256SUMS
 ```
 
+## 信息屏 App（可选，推荐）
+
+装完之后，还能在那块小屏上多一个 **「代理」** 页：看运行状态、切节点、换模式、测速、开关，
+不用掏手机进 LuCI。它是独立的小插件（5 KB），从「信息屏应用」上传安装：
+
+```sh
+wget -O /tmp/clashoo-app.tar.gz \
+  https://github.com/stubborn0512/yuanhang41s-clashoo/releases/latest/download/clashoo-infoscreen-1.0.0.tar.gz
+/usr/libexec/e5-infoscreen/plugin install /tmp/clashoo-app.tar.gz
+/etc/init.d/e5-infoscreen restart
+```
+
+或直接在 `http://<设备IP>/cgi-bin/luci/admin/services/e5-infoscreen` 里上传那个 tar.gz。
+
+截图见 [`infoscreen-app/README.md`](infoscreen-app/README.md)。按键：上下换节点、左右换模式、
+OK 开关、通话键测速。
+
+> `plugin install` 打印的 `installed <名字>` 可能是别的应用 —— 固件里 `do_link()` 的变量复用 bug，
+> 不是装错了。用 `plugin list | grep clashoo` 确认。
+
 ## 参数
 
 | 参数 | 说明 |

@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<style>
+	html, body { margin: 0; background: #0b0e13; color: #e8ecf2;
+		font-family: "Noto Sans CJK SC", "DejaVu Sans", sans-serif; user-select: none; cursor: none; }
+	body { padding: 8px; }
+	.card { background: #161b23; border-radius: 10px; padding: 9px 11px; margin-bottom: 7px; }
+	.row { display: flex; justify-content: space-between; align-items: baseline; column-gap: 8px; }
+	.sub { color: #8b95a5; font-size: 12px; line-height: 1.5; }
+	.big { font-size: 22px; font-weight: bold; line-height: 1.25; word-break: break-all; }
+	.name { font-size: 19px; font-weight: bold; line-height: 1.3; margin: 2px 0 3px;
+		max-height: 2.6em; overflow: hidden; }
+	.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px;
+		background: #6b7482; vertical-align: middle; }
+	.dot.on { background: #4fd18b; box-shadow: 0 0 6px #4fd18b; }
+	.dot.off { background: #d1564f; }
+	.good { color: #4fd18b; }
+	.warn { color: #f2c14b; }
+	.bad { color: #e06c66; }
+	.btns { display: flex; gap: 6px; margin-bottom: 7px; }
+	button { flex: 1; background: #222935; color: #b9c2d0; border: 0; border-radius: 8px;
+		font: inherit; font-size: 15px; padding: 11px 4px; }
+	button:active, button.on { background: #2f6fb3; color: #fff; }
+	button:disabled { opacity: .38; }
+	button.primary { background: #2f6fb3; color: #fff; }
+	.hint { color: #6b7482; font-size: 11px; line-height: 1.5; text-align: center; padding: 2px 0 4px; }
+	.msg { color: #f2c14b; font-size: 12px; min-height: 16px; }
+</style>
+</head>
+<body>
+<div class="card">
+	<div class="row">
+		<span class="big"><span class="dot" id="dot"></span><span id="state">…</span></span>
+		<span class="sub" id="mode-label"></span>
+	</div>
+	<div class="sub" id="meta"></div>
+</div>
+
+<div class="card">
+	<div class="sub" id="node-label"></div>
+	<div class="name" id="node">&nbsp;</div>
+	<div class="sub" id="node-meta"></div>
+</div>
+
+<div class="btns">
+	<button id="toggle" class="primary">启动</button>
+	<button id="speed">测速</button>
+</div>
+<div class="btns">
+	<button data-mode="rule">规则</button>
+	<button data-mode="global">全局</button>
+	<button data-mode="direct">直连</button>
+</div>
+<div class="btns">
+	<button id="prev">◀ 上一个</button>
+	<button id="next">下一个 ▶</button>
+</div>
+
+<div class="msg" id="msg"></div>
+<div class="hint" id="hint"></div>
+
+<script src="/sdk/e5.js"></script>
+<script>
+'use strict';
+// 代理: Clashoo / Mihomo on the info screen.  The head card: running or not and
+// the mode; then the node now, its delay and how many the group has; the
+// buttons start or stop it, test the delay, pick the mode, and move the node.
+// Keys: up/down the node, left/right the mode, OK start or stop, call the delay.
+const $ = (id) => document.getElementById(id);
+const MODES = ['rule', 'global', 'direct'];
+const MODE_LABEL = {
+	rule: { zh: '规则', en: 'Rule' },
+	global: { zh: '全局', en: 'Global' },
+	direct: { zh: '直连', en: 'Direct' }
+};
+let st = null, busy = false, timer = null, msgTimer = null;
+
+function say(text, bad) {
+	const el = $('msg');
+	el.textContent = text || '';
+	el.className = 'msg' + (bad ? ' bad' : '');
+	clearTimeout(msgTimer);
+	msgTimer = setTimeout(() => { el.textContent = ''; }, 4000);
+}
+
+function modeText(m) {
+	return e5.t(MODE_LABEL[m] ?? { zh: m, en: m });
+}
+
+function render() {
+	if (!st) return;
+	const on = st.running === true;
+	$('dot').className = 'dot ' + (on ? 'on' : 'off');
+	$('state').textContent = e5.t(on ? { zh: '运行中', en: 'Running' } : { zh: '已停止', en: 'Stopped' });
+	$('mode-label').textContent = on ? modeText(st.mode) : '';
+
+	// health: dns:ok;explicit:ok;transparent:ok
+	let health = st.health || '';
+	if (health === 'pass') $('meta').innerHTML = '<span class="good">' + e5.t({ zh: '健康检查通过', en: 'health OK' }) + '</span>';
+	else if (health) $('meta').textContent = e5.t({ zh: '健康：', en: 'health: ' }) + health;
+	else $('meta').textContent = '';
+
+	$('node-label').textContent = on
+		? e5.t({ zh: '当前节点' + (st.group ? ' · ' + st.group : ''), en: 'Node' + (st.group ? ' · ' + st.group : '') })
+		: e5.t({ zh: '未运行', en: 'Not running' });
+	$('node').textContent = on ? (st.node || e5.t({ zh: '未选择节点', en: 'no node' })) : '—';
+
+	const bits = [];
+	if (on && st.delay) bits.push(e5.t({ zh: '延迟 ', en: 'delay ' }) + st.delay + ' ms');
+	if (on && st.nodes && st.nodes.length) bits.push(e5.t({ zh: '共 ', en: '' }) + st.nodes.length + e5.t({ zh: ' 个节点', en: ' nodes' }));
+	$('node-meta').textContent = bits.join(' · ');
+
+	for (const b of document.querySelectorAll('[data-mode]'))
+		b.classList.toggle('on', on && b.dataset.mode === st.mode);
+	$('toggle').textContent = e5.t(on ? { zh: '停止', en: 'Stop' } : { zh: '启动', en: 'Start' });
+	$('toggle').disabled = busy;
+	$('speed').disabled = busy || !on;
+	for (const id of ['prev', 'next'])
+		$(id).disabled = busy || !on || !(st.nodes && st.nodes.length > 1);
+	$('hint').textContent = e5.t({
+		zh: '方向键 上下换节点 · 左右换模式 · OK 开/关',
+		en: 'Up/down node · left/right mode · OK on/off'
+	});
+}
+
+async function refresh() {
+	try {
+		st = await e5.api('/status');
+	} catch (e) {
+		say(e.message || String(e), true);
+	}
+	render();
+}
+
+async function act(fn, okText) {
+	if (busy) return;
+	busy = true;
+	render();
+	try {
+		const r = await fn();
+		if (r && r.error) say(r.error, true);
+		else if (okText) say(okText);
+	} catch (e) {
+		say(e.message || String(e), true);
+	}
+	busy = false;
+	// the service takes a few seconds: give it a moment before asking again
+	await new Promise((r) => setTimeout(r, 400));
+	await refresh();
+}
+
+function toggle() {
+	act(() => e5.api('/toggle', { body: { on: !(st && st.running) } }),
+		e5.t({ zh: '已切换，稍等…', en: 'Switching…' }));
+}
+
+function setMode(m) {
+	if (!st || !st.running) return;
+	act(() => e5.api('/mode', { body: { mode: m } }),
+		e5.t({ zh: '模式：', en: 'mode: ' }) + modeText(m));
+}
+
+function setNode(name) {
+	act(() => e5.api('/node', { body: { name } }), '');
+}
+
+function step(delta) {
+	if (!st || !st.running || !st.nodes || st.nodes.length < 2) return;
+	let i = st.nodes.indexOf(st.node);
+	if (i < 0) i = 0;
+	const n = st.nodes[(i + delta + st.nodes.length) % st.nodes.length];
+	setNode(n);
+}
+
+function speed() {
+	if (!st || !st.running) return;
+	act(async () => {
+		const r = await e5.api('/delay', { body: {} });
+		if (r && r.delay) say(e5.t({ zh: '延迟 ', en: 'delay ' }) + r.delay + ' ms');
+		return r;
+	}, '');
+}
+
+$('toggle').onclick = toggle;
+$('speed').onclick = speed;
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+for (const b of document.querySelectorAll('[data-mode]'))
+	b.onclick = () => setMode(b.dataset.mode);
+
+e5.onKey((k) => {
+	if (k.repeat) return true;
+	if (k.kind === 'ok') { toggle(); return true; }
+	if (k.kind === 'up') { step(-1); return true; }
+	if (k.kind === 'down') { step(1); return true; }
+	if (k.kind === 'left') { setMode(MODES[(MODES.indexOf(st && st.mode) + 2) % 3]); return true; }
+	if (k.kind === 'right') { setMode(MODES[(MODES.indexOf(st && st.mode) + 1) % 3]); return true; }
+	if (k.kind === 'call') { speed(); return true; }
+	return false;
+});
+
+function startPolling() {
+	clearInterval(timer);
+	timer = setInterval(() => { if (!document.hidden && !busy) refresh(); }, 3000);
+}
+document.addEventListener('visibilitychange', () => {
+	if (!document.hidden) refresh();
+});
+startPolling();
+refresh();
+</script>
+</body>
+</html>

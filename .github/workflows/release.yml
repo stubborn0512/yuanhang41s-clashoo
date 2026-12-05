@@ -20,6 +20,7 @@ jobs:
         run: |
           set -e
           echo "ver=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+          echo "app_ver=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' infoscreen-app/clashoo/manifest.json | head -1)" >> "$GITHUB_OUTPUT"
           # 版本锚点从 install.sh 里读，避免两处各写一份
           for k in CLASHOO LUCI I18N; do
             v=$(sed -n "s/^PIN_${k}_VER=\"\\(.*\\)\"/\\1/p" install.sh)
@@ -76,6 +77,15 @@ jobs:
           tar -czf "$NAME-$VER-offline.tar.gz" -C dist "$NAME-$VER-offline"
           ls -lh ./*.tar.gz
 
+      - name: Build infoscreen app
+        run: |
+          set -e
+          APP_VER="${{ steps.v.outputs.app_ver }}"
+          test -n "$APP_VER"
+          tar -czf "clashoo-infoscreen-$APP_VER.tar.gz" -C infoscreen-app clashoo
+          tar -tzf "clashoo-infoscreen-$APP_VER.tar.gz"
+          ls -l ./*.tar.gz
+
       - name: Checksums
         run: |
           set -e
@@ -107,6 +117,7 @@ jobs:
             yuanhang41s-clashoo-${{ steps.v.outputs.ver }}.tar.gz
             yuanhang41s-clashoo.tar.gz
             yuanhang41s-clashoo-${{ steps.v.outputs.ver }}-offline.tar.gz
+            clashoo-infoscreen-${{ steps.v.outputs.app_ver }}.tar.gz
             SHA256SUMS
           draft: false
           prerelease: false
