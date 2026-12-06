@@ -37,6 +37,7 @@ jobs:
           NAME="yuanhang41s-clashoo"
           mkdir -p "dist/$NAME"
           cp install.sh uninstall.sh README.md VERSION LICENSE "dist/$NAME/"
+          cp -r tools "dist/$NAME/"
           chmod +x "dist/$NAME/install.sh" "dist/$NAME/uninstall.sh"
           tar -czf "$NAME-${{ steps.v.outputs.ver }}.tar.gz" -C dist "$NAME"
           tar -czf "$NAME.tar.gz" -C dist "$NAME"
@@ -50,6 +51,7 @@ jobs:
           OFF="dist/$NAME-$VER-offline"
           mkdir -p "$OFF/packages"
           cp install.sh uninstall.sh README.md VERSION LICENSE "$OFF/"
+          cp -r tools "$OFF/"
           chmod +x "$OFF/install.sh" "$OFF/uninstall.sh"
 
           BASE="https://down.dllkids.xyz/openwrt-feed/clashoo/25.12/aarch64_generic"

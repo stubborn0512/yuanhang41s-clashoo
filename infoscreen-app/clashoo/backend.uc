@@ -71,6 +71,18 @@ return function(ctx) {
 		return (d == null || d <= 0) ? null : d;
 	}
 
+	// 组里可能套着子组（CloudFox -> 自动选择 -> 真实节点）：一路下钻到真节点
+	function resolve(px, name) {
+		let hop = name ?? '';
+		for (let i = 0; i < 4; i++) {
+			let e = px[hop];
+			if (!e || !e.all) break;
+			hop = e.now ?? '';
+			if (!hop) break;
+		}
+		return hop;
+	}
+
 	function status() {
 		let st = service();
 		let running = st.running === true;
@@ -85,7 +97,9 @@ return function(ctx) {
 		let g = group_of(px);
 		if (!g) return out;
 		out.group = g;
-		out.node = px[g]?.now ?? '';
+		let sel = px[g]?.now ?? '';
+		out.node = resolve(px, sel);
+		if (out.node != sel) out.via = sel;
 		let all = [];
 		for (let n in (px[g]?.all ?? []))
 			if (index(NOT_A_NODE, n) < 0) push(all, n);
@@ -134,7 +148,7 @@ return function(ctx) {
 		'POST /delay': function() {
 			let px = api_json('GET', '/proxies', null)?.proxies;
 			let g = group_of(px);
-			let n = g ? (px[g]?.now ?? '') : '';
+			let n = g ? resolve(px, px[g]?.now ?? '') : '';
 			if (!n) return { error: 'no node' };
 			let r = api_json('GET',
 				`/proxies/${urlenc(n)}/delay?timeout=5000&url=${urlenc('http://www.gstatic.com/generate_204')}`, null);

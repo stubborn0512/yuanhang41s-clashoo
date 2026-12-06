@@ -123,7 +123,7 @@ cd packages && sha256sum -c SHA256SUMS
 
 ```sh
 wget -O /tmp/clashoo-app.tar.gz \
-  https://github.com/stubborn0512/yuanhang41s-clashoo/releases/latest/download/clashoo-infoscreen-1.0.0.tar.gz
+  https://github.com/stubborn0512/yuanhang41s-clashoo/releases/latest/download/clashoo-infoscreen-1.0.1.tar.gz
 /usr/libexec/e5-infoscreen/plugin install /tmp/clashoo-app.tar.gz
 /etc/init.d/e5-infoscreen restart
 ```
@@ -135,6 +135,31 @@ OK 开关、通话键测速。
 
 > `plugin install` 打印的 `installed <名字>` 可能是别的应用 —— 固件里 `do_link()` 的变量复用 bug，
 > 不是装错了。用 `plugin list | grep clashoo` 确认。
+
+## 提速 / 「哪个快用哪个」
+
+装完默认就按下面这套跑（对应的脚本在 [`tools/clashoo-curate.sh`](tools/clashoo-curate.sh)）：
+
+| 项 | 值 | 为什么 |
+|---|---|---|
+| `unified-delay` / `tcp-concurrent` | 开 | 机场模板自带：握手并发、延迟口径统一 |
+| `ipv6` | 关（`enable_ipv6=0`） | 本机 nft 只代理 IPv4，开 IPv6 客户端拿到 AAAA 会干等 |
+| `store-selected` | 开 | 手动挑的节点写进 cache，重启/刷新订阅后不跳回默认 |
+| `sniffer` | 开 | 按域名分流更准，少走冤枉路 |
+| `BBR + fq` | 开 | 4G 链路上比默认 cubic 稳，抖动小 |
+| 「自动选择」候选 | 只留各区「三网优化」 | 机场模板的自动选择里混着广告占位和 12 倍率专线，url-test 会挑中它们 |
+| 测速间隔 / 容差 | 300 s / 100 ms | 只有明显更快才换，避免频繁换 IP |
+
+`install.sh` 导订阅时会自动整理一次；机场更新订阅后想再来一遍：
+
+```sh
+sh tools/clashoo-curate.sh          # 自动备份到 /root/sub-*.yaml.bak 再改
+/etc/init.d/clashoo restart
+```
+
+**「哪个快用哪个」和规则不冲突**：`rules` 只决定一条流量交给哪个**策略组**（如 `MATCH,CloudFox`），
+组里用哪个**节点**是另一层。把 `CloudFox` 指向 `自动选择`（url-test）就是「候选里挑当前最快的」，
+在面板/小屏点具体节点则是临时固定 —— 两层互不干扰，随时可切回。
 
 ## 参数
 

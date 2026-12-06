@@ -23,7 +23,7 @@
 
 set -eu
 
-VERSION="1.0.0"
+VERSION="1.0.3"
 FEED_BASE="https://down.dllkids.xyz/openwrt-feed/clashoo/25.12/aarch64_generic"
 KEY_URL="https://down.dllkids.xyz/openwrt-feed/keys/dllkids-feed.pub.pem"
 KEY_SHA256="ea9dd08b41e6b0fc7ffda166a89b2b4904ad5607bf77d82c9f7f2a54e63a8948"
@@ -286,6 +286,10 @@ set_default enable_dns 1
 set_default sub_ua clash.meta
 set_default auto_subscription_update 1
 set_default dash_port 9090
+# 提速默认值
+set_default store_selected 1        # 手动选的节点写进 cache，重启不跳回默认
+set_default enable_ipv6 0           # 本机 nft 只代理 IPv4，开 IPv6 会让客户端等 AAAA
+set_default sniffer_streaming 1     # 域名嗅探（分流更准、少走冤枉路）
 uci -q commit clashoo 2>/dev/null || true
 
 rm -rf /tmp/luci-indexcache /tmp/luci-modulecache 2>/dev/null || true
@@ -364,6 +368,7 @@ import_sub() { # import_sub <url> [name]
 	mv -f "$_tmp" "$_target"
 	printf 'clash.meta\n' >"$_target.ua"
 	sed -n 's/^[Ss]ubscription-[Uu]serinfo:[[:space:]]*//p' "$TMP/hdr" 2>/dev/null | tr -d '\r' >"$_target.info"
+	curate_sub "$_target"
 
 	_base="$(basename "$_name" .yaml)"
 	_list=/usr/share/clashbackup/confit_list.conf
@@ -381,6 +386,28 @@ import_sub() { # import_sub <url> [name]
 
 	_nodes="$(awk '/^proxies:/{f=1;next} /^[a-z-]+:/{if(f)exit} f&&/^  - /{c++} END{print c+0}' "$_target" 2>/dev/null || echo 0)"
 	ok "订阅已导入：$_name（约 $_nodes 个节点）"
+}
+
+# 整理订阅：机场模板里总会混着「广告占位」和 12 倍率专线，url-test 反而容易
+# 挑到它们。删掉这两类，并把「自动选择」限制到各地区的「三网优化」节点，
+# 300 s 测一次、100 ms 容差 —— 只有明显更快才换，避免频繁换 IP。
+curate_sub() { # curate_sub <yaml>
+	_f="$1"
+	command -v yq >/dev/null 2>&1 || return 0
+	[ -s "$_f" ] || return 0
+	cp -f "$_f" "$_f.orig"
+	yq -i '.proxies |= map(select((.name | test("若无法使用|请更新|中转节点卡顿|顶级专线")) | not))' "$_f" 2>/dev/null || true
+	yq -i '(.proxies | map(.name)) as $n | ."proxy-groups" |= map(.proxies = ((.proxies // []) | map(select(. as $x | ($n | contains([$x])) or (["DIRECT","REJECT","PASS","自动选择","故障转移","直连"] | contains([$x]))))))' "$_f" 2>/dev/null || true
+	yq -i '."proxy-groups" |= map(if .name == "直连" and ((.proxies // []) | length == 0) then .proxies = ["DIRECT"] else . end)' "$_f" 2>/dev/null || true
+	yq -i '."proxy-groups" |= map(if .name == "自动选择" then (.proxies |= map(select(test("三网优化"))) | .interval = 300 | .tolerance = 100 | .lazy = true) else . end)' "$_f" 2>/dev/null || true
+	yq -i '."proxy-groups" |= map(if .name == "CloudFox" then .proxies = (["自动选择","故障转移"] + ([.proxies[] | select(. != "自动选择" and . != "故障转移")])) else . end)' "$_f" 2>/dev/null || true
+	if /usr/libexec/clashoo/mihomo-stable -t -d /etc/clashoo -f "$_f" >/dev/null 2>&1; then
+		rm -f "$_f.orig"
+		ok "订阅已整理（删广告占位/12 倍率，自动选择只留三网优化）"
+	else
+		mv -f "$_f.orig" "$_f"
+		warn "整理后的配置没通过核心校验，已回滚（保持机场原样）"
+	fi
 }
 
 if [ -n "$SUB_URL" ]; then
