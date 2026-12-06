@@ -163,7 +163,7 @@ sh tools/clashoo-curate.sh          # 自动备份到 /root/sub-*.yaml.bak 再�
 
 ## 订阅更新后自愈（自建组不会丢）
 
-重新导入订阅会生成**新文件**（如 `159-20261206.yaml`），Clashoo 把 `use_config` 指到它；自建组写在订阅文件里，会被冲掉。
+重新导入订阅会生成**新文件**（如 `my-sub-20261206.yaml`），Clashoo 把 `use_config` 指到它；自建组写在订阅文件里，会被冲掉。
 
 `install.sh` 会装一个自愈脚本，cron 每分钟检查（幂等：文件没变就立刻退出，不会无故重启）：
 
