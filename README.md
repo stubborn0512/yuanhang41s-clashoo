@@ -123,7 +123,7 @@ cd packages && sha256sum -c SHA256SUMS
 
 ```sh
 wget -O /tmp/clashoo-app.tar.gz \
-  https://github.com/stubborn0512/yuanhang41s-clashoo/releases/latest/download/clashoo-infoscreen-1.0.2.tar.gz
+  https://github.com/stubborn0512/yuanhang41s-clashoo/releases/latest/download/clashoo-infoscreen-1.0.3.tar.gz
 /usr/libexec/e5-infoscreen/plugin install /tmp/clashoo-app.tar.gz
 /etc/init.d/e5-infoscreen restart
 ```

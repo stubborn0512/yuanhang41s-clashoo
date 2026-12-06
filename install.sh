@@ -23,7 +23,7 @@
 
 set -eu
 
-VERSION="1.0.4"
+VERSION="1.0.5"
 FEED_BASE="https://down.dllkids.xyz/openwrt-feed/clashoo/25.12/aarch64_generic"
 KEY_URL="https://down.dllkids.xyz/openwrt-feed/keys/dllkids-feed.pub.pem"
 KEY_SHA256="ea9dd08b41e6b0fc7ffda166a89b2b4904ad5607bf77d82c9f7f2a54e63a8948"

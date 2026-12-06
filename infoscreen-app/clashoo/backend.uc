@@ -104,8 +104,11 @@ return function(ctx) {
 		// 选的是 url-test 组 = 「自动挑最快」；选的是具体节点 = 固定
 		let sp = px[sel];
 		out.auto = !!(sp && sp.all && (sp.type == 'URLTest' || sp.type == 'Fallback'));
+		// 上下键在「当前选中的那个组」里换成员；只有固定在某个节点时才用整张表
+		let listGroup = (sp && sp.all) ? sel : g;
+		out.list_group = listGroup;
 		let all = [];
-		for (let n in (px[g]?.all ?? []))
+		for (let n in (px[listGroup]?.all ?? []))
 			if (index(NOT_A_NODE, n) < 0) push(all, n);
 		out.nodes = all;
 		out.delay = last_delay(px[out.node]);
@@ -143,17 +146,31 @@ return function(ctx) {
 		'POST /node': function(req) {
 			let name = sprintf('%s', req?.body?.name ?? '');
 			if (!name) return { error: 'bad name' };
-			let g = current_group();
+			let px = api_json('GET', '/proxies', null)?.proxies;
+			let g = group_of(px);
 			if (!g) return { error: 'no group' };
-			api('PUT', `/proxies/${urlenc(g)}`, { name });
-			return { ok: true, node: name };
+			// 当前选的是组，就在组内换成员；否则换 CloudFox 本身
+			let sel = px[g]?.now ?? '';
+			let sp = px[sel];
+			let target = (sp && sp.all) ? sel : g;
+			api('PUT', `/proxies/${urlenc(target)}`, { name });
+			return { ok: true, node: name, group: target };
 		},
 
-		// 回到「自动挑最快」：把组选到组内的 url-test 成员（默认「自动选择」）
+		// 「自动」：当前已选组 -> 立刻让这个组重测、挑最快（组不变）
+		//          固定在某个节点 -> 切回组内的自动组（默认「自动选择」）
 		'POST /auto': function(req) {
 			let px = api_json('GET', '/proxies', null)?.proxies;
 			let g = group_of(px);
 			if (!g) return { error: 'no group' };
+			let sel = px[g]?.now ?? '';
+			let sp = px[sel];
+			if (sp && sp.all) {
+				let url = urlenc('http://www.gstatic.com/generate_204');
+				ctx.sh(sprintf('curl -s -m 25 %s >/dev/null 2>&1',
+					shq(`${API}/group/${urlenc(sel)}/delay?timeout=5000&url=${url}`)));
+				return { ok: true, node: sel, retest: true };
+			}
 			let members = px[g]?.all ?? [];
 			let want = sprintf('%s', req?.body?.name ?? '自动选择');
 			if (index(members, want) < 0) {

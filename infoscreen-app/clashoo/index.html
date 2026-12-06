@@ -129,8 +129,8 @@ function render() {
 	for (const id of ['prev', 'next'])
 		$(id).disabled = busy || !on || !(st.nodes && st.nodes.length > 1);
 	$('hint').textContent = e5.t({
-		zh: '上下换节点 · 左右换模式 · OK 开/关 · 自动=系统挑最快',
-		en: 'Up/down node · left/right mode · OK on/off · auto = fastest'
+		zh: '上下在本组换成员 · 左右换模式 · OK 开/关 · 自动=本组挑最快',
+		en: 'Up/down in group · left/right mode · OK on/off · auto = fastest'
 	});
 }
 
@@ -197,7 +197,7 @@ $('speed').onclick = speed;
 $('auto').onclick = () => {
 	if (!st || !st.running) return;
 	act(() => e5.api('/auto', { body: {} }),
-		e5.t({ zh: '已切到自动挑选', en: 'auto on' }));
+		e5.t({ zh: '已开启自动挑选', en: 'auto on' }));
 };
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
