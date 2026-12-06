@@ -56,6 +56,7 @@
 </div>
 <div class="btns">
 	<button id="prev">◀ 上一个</button>
+	<button id="auto">自动</button>
 	<button id="next">下一个 ▶</button>
 </div>
 
@@ -103,14 +104,19 @@ function render() {
 	else if (health) $('meta').textContent = e5.t({ zh: '健康：', en: 'health: ' }) + health;
 	else $('meta').textContent = '';
 
+	// 组链：CloudFox ▸ 自动选择（选的是组时），或者 CloudFox 固定某节点
+	const selName = (on && st.sel && st.sel !== st.node) ? st.sel : '';
 	$('node-label').textContent = on
-		? e5.t({ zh: '当前节点' + (st.group ? ' · ' + st.group : ''), en: 'Node' + (st.group ? ' · ' + st.group : '') })
+		? e5.t({ zh: '策略组 ', en: 'group ' }) + (st.group || '—') + (selName ? ' ▸ ' + selName : '')
 		: e5.t({ zh: '未运行', en: 'Not running' });
 	$('node').textContent = on ? (st.node || e5.t({ zh: '未选择节点', en: 'no node' })) : '—';
 
 	const bits = [];
+	if (on) bits.push(e5.t(st.auto
+		? { zh: '自动挑最快', en: 'auto' }
+		: { zh: '已固定', en: 'fixed' }));
 	if (on && st.delay) bits.push(e5.t({ zh: '延迟 ', en: 'delay ' }) + st.delay + ' ms');
-	if (on && st.nodes && st.nodes.length) bits.push(e5.t({ zh: '共 ', en: '' }) + st.nodes.length + e5.t({ zh: ' 个节点', en: ' nodes' }));
+	if (on && st.nodes && st.nodes.length) bits.push(e5.t({ zh: '共 ', en: '' }) + st.nodes.length + e5.t({ zh: ' 个可选', en: ' nodes' }));
 	$('node-meta').textContent = bits.join(' · ');
 
 	for (const b of document.querySelectorAll('[data-mode]'))
@@ -118,11 +124,13 @@ function render() {
 	$('toggle').textContent = e5.t(on ? { zh: '停止', en: 'Stop' } : { zh: '启动', en: 'Start' });
 	$('toggle').disabled = busy;
 	$('speed').disabled = busy || !on;
+	$('auto').disabled = busy || !on;
+	$('auto').classList.toggle('on', !!(on && st.auto));
 	for (const id of ['prev', 'next'])
 		$(id).disabled = busy || !on || !(st.nodes && st.nodes.length > 1);
 	$('hint').textContent = e5.t({
-		zh: '方向键 上下换节点 · 左右换模式 · OK 开/关',
-		en: 'Up/down node · left/right mode · OK on/off'
+		zh: '上下换节点 · 左右换模式 · OK 开/关 · 自动=系统挑最快',
+		en: 'Up/down node · left/right mode · OK on/off · auto = fastest'
 	});
 }
 
@@ -186,6 +194,11 @@ function speed() {
 
 $('toggle').onclick = toggle;
 $('speed').onclick = speed;
+$('auto').onclick = () => {
+	if (!st || !st.running) return;
+	act(() => e5.api('/auto', { body: {} }),
+		e5.t({ zh: '已切到自动挑选', en: 'auto on' }));
+};
 $('prev').onclick = () => step(-1);
 $('next').onclick = () => step(1);
 for (const b of document.querySelectorAll('[data-mode]'))

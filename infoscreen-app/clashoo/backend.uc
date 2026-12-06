@@ -99,7 +99,11 @@ return function(ctx) {
 		out.group = g;
 		let sel = px[g]?.now ?? '';
 		out.node = resolve(px, sel);
+		out.sel = sel;
 		if (out.node != sel) out.via = sel;
+		// 选的是 url-test 组 = 「自动挑最快」；选的是具体节点 = 固定
+		let sp = px[sel];
+		out.auto = !!(sp && sp.all && (sp.type == 'URLTest' || sp.type == 'Fallback'));
 		let all = [];
 		for (let n in (px[g]?.all ?? []))
 			if (index(NOT_A_NODE, n) < 0) push(all, n);
@@ -143,6 +147,24 @@ return function(ctx) {
 			if (!g) return { error: 'no group' };
 			api('PUT', `/proxies/${urlenc(g)}`, { name });
 			return { ok: true, node: name };
+		},
+
+		// 回到「自动挑最快」：把组选到组内的 url-test 成员（默认「自动选择」）
+		'POST /auto': function(req) {
+			let px = api_json('GET', '/proxies', null)?.proxies;
+			let g = group_of(px);
+			if (!g) return { error: 'no group' };
+			let members = px[g]?.all ?? [];
+			let want = sprintf('%s', req?.body?.name ?? '自动选择');
+			if (index(members, want) < 0) {
+				for (let n in members) {
+					let e = px[n];
+					if (e && e.all && e.type == 'URLTest') { want = n; break; }
+				}
+			}
+			if (index(members, want) < 0) return { error: 'no auto group' };
+			api('PUT', `/proxies/${urlenc(g)}`, { name: want });
+			return { ok: true, node: want };
 		},
 
 		'POST /delay': function() {
