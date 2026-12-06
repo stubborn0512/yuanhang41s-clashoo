@@ -23,7 +23,7 @@
 
 set -eu
 
-VERSION="1.0.5"
+VERSION="1.0.6"
 FEED_BASE="https://down.dllkids.xyz/openwrt-feed/clashoo/25.12/aarch64_generic"
 KEY_URL="https://down.dllkids.xyz/openwrt-feed/keys/dllkids-feed.pub.pem"
 KEY_SHA256="ea9dd08b41e6b0fc7ffda166a89b2b4904ad5607bf77d82c9f7f2a54e63a8948"
@@ -46,6 +46,8 @@ OFFLINE_DIR=""
 DO_DASH=1
 FORCE=0
 TMP=""
+# 脚本所在目录（发布包里带 tools/，离线包也带）
+SRC_DIR=$(cd "$(dirname "$0")" && pwd)
 
 if [ -t 1 ]; then C_R="\033[31m"; C_G="\033[32m"; C_Y="\033[33m"; C_B="\033[36m"; C_0="\033[0m"
 else C_R=""; C_G=""; C_Y=""; C_B=""; C_0=""; fi
@@ -109,7 +111,7 @@ pin_check() { # pin_check <file> <version-anchor> <sha-anchor> <name>
 }
 
 # ------------------------------------------------------------------ 1 体检
-step "1/8 环境检查"
+step "1/9 环境检查"
 
 [ "$(id -u)" = "0" ] || die "需要 root 权限"
 # shellcheck source=/dev/null
@@ -144,7 +146,7 @@ ok "环境检查通过（根分区剩余 $((FREE_KB/1024)) MB）"
 # ------------------------------------------------------------------ 2/3 取包
 PKG_FILES=""
 if [ -n "$OFFLINE_DIR" ]; then
-	step "2/8 离线模式：核对本地安装包"
+	step "2/9 离线模式：核对本地安装包"
 	[ -d "$OFFLINE_DIR" ] || die "离线目录不存在：$OFFLINE_DIR"
 	for spec in \
 		"clashoo $PIN_CLASHOO_VER $PIN_CLASHOO_SHA 核心" \
@@ -170,7 +172,7 @@ if [ -n "$OFFLINE_DIR" ]; then
 	done
 	ok "离线包核对完成"
 else
-	step "2/8 校验软件源公钥与索引签名"
+	step "2/9 校验软件源公钥与索引签名"
 	fetch "$KEY_URL" "$TMP/keys/dllkids-feed.pub.pem" || die "公钥下载失败（网络？可改用 --offline）"
 	GOT="$(sha256_of "$TMP/keys/dllkids-feed.pub.pem")" || die "缺少 sha256 工具"
 	[ "$GOT" = "$KEY_SHA256" ] || die "公钥指纹不匹配
@@ -186,7 +188,7 @@ else
 
 	apk adbdump "$TMP/packages.adb" >"$TMP/index.txt" 2>/dev/null || die "无法解析包索引"
 
-	step "3/8 下载软件包并核对大小"
+	step "3/9 下载软件包并核对大小"
 	for p in clashoo luci-app-clashoo luci-i18n-clashoo-zh-cn; do
 		v="$(idx_field "$TMP/index.txt" "$p" version)"
 		want="$(idx_field "$TMP/index.txt" "$p" file-size)"
@@ -212,7 +214,7 @@ if [ "$MODE" = "check" ]; then
 fi
 
 # ------------------------------------------------------------------ 4 依赖
-step "4/8 安装用户态依赖（官方源，全为纯用户态）"
+step "4/9 安装用户态依赖（官方源，全为纯用户态）"
 
 NEED=""
 for p in yq unzip coreutils-nohup coreutils-timeout; do
@@ -228,7 +230,7 @@ fi
 ok "用户态依赖就绪"
 
 # ------------------------------------------------------------------ 5 铺文件
-step "5/8 解包并铺设文件（不安装任何 kmod）"
+step "5/9 解包并铺设文件（不安装任何 kmod）"
 
 if [ -x /usr/libexec/clashoo/mihomo-stable ] && [ "$FORCE" = "0" ]; then
 	info "检测到现有核心：$(/usr/libexec/clashoo/mihomo-stable -v 2>/dev/null | head -1)"
@@ -259,7 +261,7 @@ chmod 755 /usr/libexec/clashoo/mihomo-stable 2>/dev/null || true
 ok "程序文件已就位"
 
 # ------------------------------------------------------------------ 6 初始化
-step "6/8 初始化（等价于 postinst）"
+step "6/9 初始化（等价于 postinst）"
 
 for d in /etc/clashoo/config/custom /etc/clashoo/config/sub /etc/clashoo/config/upload \
          /usr/share/clashoo/config/custom /usr/share/clashoo/config/sub \
@@ -301,7 +303,7 @@ LANIP="$(uci -q get network.lan.ipaddr 2>/dev/null | cut -d/ -f1 || true)"
 [ -n "$LANIP" ] || LANIP=192.168.9.1
 
 if [ "$DO_DASH" = "1" ]; then
-	step "7/8 安装仪表盘（metacubexd）"
+	step "7/9 安装仪表盘（metacubexd）"
 	if [ -f /etc/clashoo/dashboard/index.html ]; then
 		info "仪表盘已存在，跳过"
 	else
@@ -323,7 +325,7 @@ if [ "$DO_DASH" = "1" ]; then
 		fi
 	fi
 else
-	step "7/8 跳过仪表盘"
+	step "7/9 跳过仪表盘"
 fi
 
 if [ -d /etc/clashoo/dashboard ]; then
@@ -336,7 +338,7 @@ EOF
 fi
 
 # ------------------------------------------------------------------ 8 订阅+启动
-step "8/8 导入订阅并启动"
+step "8/9 导入订阅并启动"
 
 import_sub() { # import_sub <url> [name]
 	_url="$1"
@@ -440,6 +442,25 @@ running=0
 case "$(ubus call luci.clashoo status 2>/dev/null || true)" in
 	*'"running": true'*) running=1 ;;
 esac
+
+# ------------------------------------------------------------------ 9 自愈
+step "9/9 安装订阅自愈（自建组/白名单在订阅更新后自动恢复）"
+
+if [ -f "$SRC_DIR/tools/clashoo-groups-sync.sh" ] && [ -f "$SRC_DIR/tools/clashoo-sync.py" ]; then
+	cp -f "$SRC_DIR/tools/clashoo-groups-sync.sh" /root/clashoo-groups-sync.sh
+	cp -f "$SRC_DIR/tools/clashoo-sync.py" /root/clashoo-sync.py
+	chmod 755 /root/clashoo-groups-sync.sh /root/clashoo-sync.py
+	mkdir -p /etc/clashoo
+	if [ ! -f /etc/clashoo/groups.conf ] && [ -f "$SRC_DIR/tools/groups.conf.example" ]; then
+		cp -f "$SRC_DIR/tools/groups.conf.example" /etc/clashoo/groups.conf
+	fi
+	# 每分钟自愈一次（幂等：文件没变会立刻退出）
+	( crontab -l 2>/dev/null | grep -v 'clashoo-groups-sync'
+	  echo '* * * * * sh /root/clashoo-groups-sync.sh --quiet >> /var/log/clashoo/groups-sync.log 2>&1' ) | crontab -
+	ok "自愈脚本已安装（/root/clashoo-groups-sync.sh + /etc/clashoo/groups.conf）"
+else
+	warn "发布包里没有 tools/，跳过自愈脚本（可稍后手动拷到 /root/）"
+fi
 
 printf '\n'
 if [ "$running" = "1" ]; then

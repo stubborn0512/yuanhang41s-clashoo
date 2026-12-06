@@ -161,6 +161,21 @@ sh tools/clashoo-curate.sh          # 自动备份到 /root/sub-*.yaml.bak 再�
 组里用哪个**节点**是另一层。把 `CloudFox` 指向 `自动选择`（url-test）就是「候选里挑当前最快的」，
 在面板/小屏点具体节点则是临时固定 —— 两层互不干扰，随时可切回。
 
+## 订阅更新后自愈（自建组不会丢）
+
+重新导入订阅会生成**新文件**（如 `159-20261206.yaml`），Clashoo 把 `use_config` 指到它；自建组写在订阅文件里，会被冲掉。
+
+`install.sh` 会装一个自愈脚本，cron 每分钟检查（幂等：文件没变就立刻退出，不会无故重启）：
+
+```sh
+sh /root/clashoo-groups-sync.sh     # 立刻同步一次
+cat /etc/clashoo/groups.conf        # 改：删哪些节点 / 自动选择白名单 / 自建组
+```
+
+它做的事：删垃圾节点 → 各组成员对齐 → 「自动选择」按白名单收窄 → 按 `groups.conf` 重建自建组（`GROUP=名字|正则`）→ `mihomo -t` 校验 → 重启 → **恢复你原来选的那个**（不在了才回「自动选择」）。
+
+`groups.conf` 示例见 [`tools/groups.conf.example`](tools/groups.conf.example)。
+
 ## 参数
 
 | 参数 | 说明 |
